@@ -1,0 +1,107 @@
+/* Budget tab: Budget, Savings, Extra pay, Transfers, Purchases. Builds on styles.css. */
+
+/* Label and figure on one line */
+.tl-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.tl-row > span:first-child { min-width: min-content; overflow-wrap: break-word; }
+.tl-row > button.plan { text-align: right; overflow-wrap: anywhere; }
+.tl-row b { font-weight: 650; white-space: nowrap; }
+.side .panel { background: none; padding: 0; border-radius: 0; }
+.pl-sec > h2 + .tl-row { border-top: 1px solid var(--line); }
+
+.tl-row:last-child, .pl-table tbody:last-child tr:last-child td { border-bottom: 0; }
+
+/* Tap-to-edit figures: underlined, like a filled-in form */
+button.plan {
+  background: none; padding: 0; min-height: 0; border-radius: 0; font: inherit; font-weight: 600; letter-spacing: inherit; color: var(--link);
+  text-align: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; font-variant-numeric: tabular-nums;
+}
+button.plan:hover { text-decoration-thickness: 2px; }
+.band button.plan { color: inherit; font-weight: inherit; text-decoration-color: var(--band-2); }
+.fig:first-child button.plan { text-decoration-thickness: 3px; text-underline-offset: 7px; line-height: inherit; }
+.band .inline-edit input, .band .inline-edit button { min-height: 40px; height: 40px; }
+
+/* Expenses and purchases */
+.pl-exp > li { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+.pl-exp > .empty { padding: 18px 0; }
+.pl-exp .main { flex: 1; min-width: 0; display: grid; gap: 1px; justify-items: start; }
+.pl-exp .meta { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.pl-exp button.title-btn { color: var(--ink); font-weight: 550; text-align: left; text-decoration: none; }
+.pl-exp button.meta-btn { color: var(--muted); font-size: 14px; font-weight: 400; text-decoration: none; }
+.pl-exp button.amt { color: var(--ink); font-weight: 650; text-decoration: none; min-height: 32px; }
+.pl-exp button.plan:hover { text-decoration: underline; }
+.pl-exp .del { margin: -6px -8px -6px -4px; }
+.deduct { margin: -6px -8px -6px 0; }
+.pl-buys li.off .amt { text-decoration: line-through; color: var(--muted); }
+
+/* Accounts */
+.line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 14px; }
+.acct { padding: 14px 0; display: grid; gap: 6px; }
+.line .name { font-weight: 600; font-size: 18px; }
+.line b { font-weight: 700; font-size: 24px; letter-spacing: -0.02em; }
+.acct.off .line b { color: var(--muted); }
+.bar { height: 12px; background: var(--track); border-radius: 6px; overflow: hidden; box-shadow: var(--dent); }
+.bar > i { display: block; height: 100%; background: var(--fill); border-radius: 6px; }
+.acct-edit { margin: 0 0 10px; }
+.panel .tl-row:last-of-type { border-bottom: 0; }
+
+/* Money flow: the steps in order */
+.flow { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); max-width: 620px; }
+.flow li { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.flow b { font-weight: 650; }
+
+/* Tables */
+.pl-table-wrap { overflow-x: auto; border-top: 1px solid var(--line); }
+.pl-table { width: 100%; border-collapse: collapse; font-size: calc(16px * var(--fit, 1)); } /* --fit: see shrinkToFit in ui.js */
+.pl-table th { color: var(--muted); font-weight: 500; font-size: calc(14px * var(--fit, 1)); text-align: left; }
+.pl-table th, .pl-table td { padding: 10px 0 10px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pl-table th:first-child, .pl-table td:first-child { padding-left: 0; }
+.pl-table td:first-child { font-weight: 550; }
+.pl-table .num { text-align: right; }
+.pl-table tfoot td { font-weight: 700; border-top: 1px solid var(--line-strong); border-bottom: 0; }
+.pl-table .pl-big { font-size: calc(18px * var(--fit, 1)); font-weight: 700; }
+.pl-table-wrap ~ .hint { margin-top: 10px; }
+
+/* Transfer entry */
+.add > .tl-row { padding: 0; border-bottom: 0; }
+.add > .tl-row input { width: 9.5em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Tap-to-edit field: takes the place of the figure while it's being changed */
+.inline-edit { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: var(--ink); letter-spacing: 0; font-size: 16px; font-weight: 400; }
+.inline-edit input { flex: 1 1 auto; }
+.inline-edit.money input { width: 7.5em; text-align: right; }
+.inline-edit.number input { width: 4.5em; text-align: right; }
+.inline-edit.date input { width: 10em; }
+.inline-edit.text { flex: 1 1 14em; width: 100%; }
+.inline-edit button { flex: none; width: 40px; padding: 0; }
+.inline-edit .ok { background: var(--btn); color: var(--on-btn); }
+.inline-edit .no { background: var(--panel); color: var(--ink); }
+.band .inline-edit .ok { background: var(--spend); color: #111513; }
+.pl-table .inline-edit { justify-content: flex-end; }
+.pl-table .inline-edit.money input { width: 4.2em; }
+.pl-exp .main:has(.inline-edit), .pl-exp .meta:has(.inline-edit) { width: 100%; }
+/* While a list row is being edited, the rest of the row makes room for the field */
+.pl-exp li:has(.inline-edit) > :is(.del, .deduct), .pl-exp li:has(.main .inline-edit) > .amt { display: none; }
+
+@media (max-width: 859px) {
+  /* The list comes before the summary on Budget and Savings; forms stay on top elsewhere. */
+  #budget-plan:is([data-sub="budget"], [data-sub="savings"]) .cols { display: flex; flex-direction: column; }
+  #budget-plan:is([data-sub="budget"], [data-sub="savings"]) .cols > * { width: 100%; }
+  #budget-plan:is([data-sub="budget"], [data-sub="savings"]) .cols > .side { order: 1; }
+}
+@media (max-width: 500px) {
+  /* Archivo's narrow cut keeps every column on screen */
+  .pl-table { font-size: calc(14px * var(--fit, 1)); font-stretch: 72%; word-spacing: 0; }
+  .pl-table th { font-size: calc(12.5px * var(--fit, 1)); }
+  .pl-table th, .pl-table td { padding-left: 7px; }
+  .pl-table .pl-big { font-size: calc(16px * var(--fit, 1)); }
+  .pl-table .inline-edit { gap: 2px; }
+  .pl-table .inline-edit.money input { width: 3em; padding: 0 6px; }
+  .pl-table .inline-edit button { width: 30px; }
+}
+@media (min-width: 860px) and (max-width: 1060px) {
+  .cols .pl-table { font-size: calc(15px * var(--fit, 1)); font-stretch: 80%; }
+  .cols .pl-table th, .cols .pl-table td { padding-left: 8px; }
+}
+@media (min-width: 860px) {
+  #budget-plan[data-sub="extra"] .pl-sec { max-width: 760px; }
+}

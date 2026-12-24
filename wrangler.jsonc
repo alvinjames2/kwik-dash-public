@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kwik-dash",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // Static files in /public are served straight from Cloudflare's edge.
+  // Asset requests are free and don't count against the Worker's 100k/day limit;
+  // only /api/* calls start the Worker.
+  "assets": { "directory": "./public" },
+
+  // Serve only on your own domain, which sits behind Cloudflare Access.
+  // The *.workers.dev URL and preview URLs are turned off so nobody can get around Access.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "dash.example.com", "custom_domain": true }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kwik-dash",
+      "database_id": "REPLACE_WITH_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "vars": {
+    // Your Zero Trust team name + .cloudflareaccess.com, e.g. "yourteam.cloudflareaccess.com"
+    "ACCESS_TEAM_DOMAIN": "REPLACE_WITH_TEAM.cloudflareaccess.com",
+    // Zero Trust → Access controls → Applications → Edit your app → Additional settings → "Application Audience (AUD) Tag"
+    "ACCESS_AUD": "REPLACE_WITH_AUD_TAG",
+    // Only this email is let in, even if the Access policy is ever loosened by mistake
+    "ALLOWED_EMAIL": "you@example.com",
+    // Any ISO currency code, such as USD, GBP or GYD
+    "CURRENCY": "GYD"
+  },
+
+  "observability": { "enabled": true }
+}
