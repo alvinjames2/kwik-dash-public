@@ -3,8 +3,11 @@
 
 import { loadPlan } from "./plan.js";
 import { loadHome } from "./home.js";
+import { calculatorSaved, loadCalculator } from "./calculator.js";
+import { direction, fillBars, foldAway, glide, lightUp, showNew, slideIn, tick, unfold } from "./motion.js";
 import { el, figures, onceAtATime } from "./ui.js";
-import { buildTree, spendable as bufferSpendable, affordStatus, localDate, localMonth, sortTodos } from "./money.js";
+import { openWelcome } from "./welcome.js";
+import { affordInOrder, buildTree, buyPlaces, spendable as bufferSpendable, localDate, localMonth, sortTodos } from "./money.js";
 
 const $ = (s) => document.querySelector(s);
 let currency = localStorage.getItem("currency") || "GYD";
@@ -84,11 +87,27 @@ function mark(button, on) {
   button.setAttribute("aria-pressed", on);
 }
 
+let started = false; // the first screen just appears
 function show(view) {
-  document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${view}`));
-  document.querySelectorAll(".tabs button").forEach((b) => mark(b, b.dataset.view === view));
+  const nav = $(".tabs"), screen = $(`#view-${view}`), page = screen.lastElementChild;
+  const dir = started ? direction(nav, (b) => b.dataset.view === view) : 0;
+  const opening = !started || dir !== 0;
+  document.querySelectorAll(".view").forEach((v) => (v.hidden = v !== screen));
+  const paint = () => nav.querySelectorAll("button").forEach((b) => mark(b, b.dataset.view === view));
+  started ? glide(nav, paint) : paint();
+  started = true;
   location.hash = view;
-  return attempt(() => (view === "budget" ? loadBudget() : view === "todo" ? loadTodos() : loadHome({ api, fmt, monthLabel, go })));
+  if (opening) fillBars(view === "budget" ? $("#budget-plan") : screen, true);
+  // A screen opened before still shows its last page while it loads, so it can move at once.
+  const drawn = view === "todo" ? todoItems.length > 0 : page.childElementCount > 0;
+  if (drawn) slideIn(page, dir);
+  const loaded = load(view);
+  if (!drawn) loaded.then(() => slideIn(page, dir));
+  return loaded;
+}
+
+function load(view) {
+  return attempt(() => (view === "budget" ? calculatorSaved().then(() => loadBudget()) : view === "todo" ? loadTodos() : view === "calculator" ? loadCalculator({ api, fmt, monthLabel, toast }) : loadHome({ api, fmt, monthLabel, go })));
 }
 
 // Runs a screen's load. If it fails, says so in a bar with a Try again button instead of
@@ -111,7 +130,7 @@ async function attempt(load) {
 // Jump from a Home card to the page behind it: a Budget sub-tab or a To-do filter.
 function go(view, sub) {
   if (view === "budget" && sub) { budgetSub = sub; localStorage.setItem("budgetSub", sub); }
-  if (view === "todo" && sub) { todoFilter = sub; localStorage.setItem("todoFilter", sub); $("#todo-form").kind.value = sub; }
+  if (view === "todo" && sub) { todoFilter = sub; localStorage.setItem("todoFilter", sub); if (sub !== "all") $("#todo-form").kind.value = sub; }
   show(view);
   scrollTo(0, 0);
 }
@@ -132,8 +151,21 @@ function dueLabel(d) {
   return d < t ? ["overdue", `Overdue since ${when}`] : ["", `Due ${when}`];
 }
 
-async function patchTodo(id, body) {
-  await api(`/todos/${id}`, { method: "PATCH", body });
+const rowOf = (id) => document.querySelector(`#view-todo [data-id="${id}"]`);
+
+// Ticking plays at once, while it saves. A main item then closes up on its way to Recently done.
+async function setDone(t, li) {
+  if (li.dataset.saving) return;
+  li.dataset.saving = "1";
+  const saved = api(`/todos/${t.id}`, { method: "PATCH", body: { done: !t.done } });
+  try {
+    await Promise.all([saved, t.done ? null : tick(li)]);
+  } catch {
+    li.classList.remove("ticking"); // not saved; api() has said so
+    delete li.dataset.saving;
+    return;
+  }
+  if (!t.done && !t.parent_id) await foldAway(li);
   await loadTodos();
 }
 
@@ -144,9 +176,11 @@ async function removeTodo(t) {
   loadTodos();
 }
 
-function toggleEditor(id, mode) {
+async function toggleEditor(id, mode) {
   openEditor = openEditor && openEditor.id === id && openEditor.mode === mode ? null : { id, mode };
+  if (!openEditor) await foldAway($("#view-todo :is(.editor, .sub-add)"));
   renderTodos();
+  if (openEditor) unfold($("#view-todo :is(.editor, .sub-add)"));
 }
 
 function editForm(t) {
@@ -166,7 +200,9 @@ function editForm(t) {
           notes: d.get("notes"),
         } });
         openEditor = null; // only once it's saved, so a failed save keeps the form
+        await foldAway(f);
         await loadTodos();
+        lightUp(rowOf(t.id));
       }),
     },
     el("div", { class: "row" },
@@ -201,7 +237,7 @@ function subForm(t) {
         collapsed.delete(t.id);
         saveCollapsed();
         await api("/todos", { method: "POST", body: { parent_id: t.id, title: d.get("title"), cost: d.get("cost") } });
-        await loadTodos();
+        await showNew($("#todo-open"), loadTodos);
         // keep the box open for adding several sub-items in a row
         document.querySelector(`[data-sub-for="${t.id}"] input[name=title]`)?.focus();
       }),
@@ -230,6 +266,34 @@ function costCell(t) {
   );
 }
 
+// The number in front of an item while sorting by buy order: pick its place, 1 = buy first.
+function placePicker(t) {
+  const place = todoSort.price === "order" && buyAt.get(t.id);
+  if (!place) return null;
+  const pick = el(
+    "select",
+    {
+      class: "place" + (place.position ? "" : " unset"),
+      "data-place": t.id,
+      "aria-label": `Buy order in ${PRIORITY[t.priority]} priority: ${t.title}`,
+      title: "Buy order",
+      onchange: async () => {
+        pick.disabled = true;
+        try {
+          await api(`/todos/${t.id}/buy-order`, { method: "PUT", body: { position: Number(pick.value) || null } });
+          await loadTodos();
+        } catch {
+          renderTodos(); // not saved: show the old number again
+        }
+        document.querySelector(`[data-place="${t.id}"]`)?.focus(); // redrawn, so keep the keyboard's place
+      },
+    },
+    el("option", { value: "", selected: !place.position }, "–"),
+    ...Array.from({ length: place.last }, (_, i) => el("option", { value: i + 1, selected: place.position === i + 1 }, String(i + 1)))
+  );
+  return pick;
+}
+
 // parent: the item this one sits under. A sub-item only names its type or priority when it
 // differs from its parent's (Normal goes unsaid); a top-level item's priority is the heading it's listed under.
 function todoNode(t, parent = null) {
@@ -244,11 +308,13 @@ function todoNode(t, parent = null) {
       type: "button",
       class: "twist" + (isCollapsed ? "" : " open"),
       "aria-expanded": String(!isCollapsed),
-      onclick: (e) => {
+      onclick: async (e) => {
         e.stopPropagation();
         isCollapsed ? collapsed.delete(t.id) : collapsed.add(t.id);
         saveCollapsed();
+        if (!isCollapsed) await foldAway(li.querySelector(".kids"));
         renderTodos();
+        if (isCollapsed) unfold(rowOf(t.id)?.querySelector(".kids"));
       },
     }, `${t.doneCount} of ${t.count} sub-items done`));
   if (t.url) meta.push(el("a", { href: t.url, target: "_blank", rel: "noopener noreferrer", class: "link", onclick: (e) => e.stopPropagation() }, "Open link"));
@@ -256,21 +322,22 @@ function todoNode(t, parent = null) {
 
   const li = el(
     "li",
-    { class: `node${t.done ? " is-done" : ""}` },
+    { class: `node${t.done ? " is-done" : ""}`, "data-id": t.id },
     el(
       "div",
       { class: "item" },
       el("button", {
         class: "check" + (t.done ? " done" : ""),
         "aria-label": `${t.done ? "Mark not done" : t.kind === "wish" ? "Mark bought" : "Mark done"}: ${t.title}`,
-        onclick: () => patchTodo(t.id, { done: !t.done }),
+        onclick: () => setDone(t, li),
       }),
+      parent ? null : placePicker(t),
       el(
         "div",
         { class: "main", onclick: () => toggleEditor(t.id, "edit") },
         el("div", { class: "title" },
           // A real button so the keyboard can open the editor; the tap itself is handled by .main.
-          el("button", { type: "button", class: "title-open", "aria-expanded": String(openEditor?.id === t.id && openEditor.mode === "edit") }, t.title)),
+          el("button", { type: "button", class: "title-open", "aria-expanded": String(openEditor?.id === t.id && openEditor.mode === "edit") }, el("span", {}, t.title))),
         meta.length ? el("div", { class: "meta" }, ...meta) : null
       ),
       costCell(t),
@@ -295,14 +362,15 @@ function byPriority(open) {
 
 let todoItems = [];
 // Both sorts apply at once: priority groups first, then price within each group.
-// Each button flips its own direction (remembered). Price goes by what's still to spend.
+// Each button changes its own part (remembered). Price goes by what's still to spend; its third
+// setting is the buy-first order you give items by hand.
 let todoSort = { prio: "high", price: "high", ...JSON.parse(localStorage.getItem("todoSortV3") || "null") };
-const sortOpen = (list) => sortTodos(list, todoSort);
+let buyAt = new Map(); // item id → { position, last }
 function renderSortBtns() {
   document.querySelectorAll("#todo-sort button").forEach((b) => {
-    const k = b.dataset.key, high = todoSort[k] === "high", name = k === "prio" ? "Priority" : "Price";
-    b.textContent = `${name}: ${high ? "high to low" : "low to high"}`;
-    b.title = "Tap to flip";
+    const k = b.dataset.key, by = todoSort[k], name = k === "prio" ? "Priority" : "Price";
+    b.textContent = by === "order" ? "Buy order" : `${name}: ${by === "high" ? "high to low" : "low to high"}`;
+    b.title = "Tap to change";
   });
 }
 let buffer = null; // { name, balance, min } from the Budget plan, or null if not set up
@@ -310,9 +378,11 @@ let buffer = null; // { name, balance, min } from the Budget plan, or null if no
 // What can be spent: the Buffer balance above its "don't spend below" minimum.
 const spendable = () => bufferSpendable(buffer);
 
-// "Can afford" / "Short by …" for an open item with a cost; parents go by what's left of their total.
+// "Can afford" / "Short …" for an open main item with a cost, following the buy order whichever
+// way the list is sorted. Parents go by what's left of their total, so sub-items have no label.
+let affordable = new Map(); // item id → affordInOrder()
 function afford(t) {
-  const fit = affordStatus(t, buffer);
+  const fit = affordable.get(t.id);
   if (!fit) return null;
   return fit.ok ? el("span", { class: "afford ok" }, "Can afford") : el("span", { class: "afford short" }, `Short ${fmt(fit.short)}`);
 }
@@ -334,9 +404,13 @@ function bufferFig() {
 }
 
 function renderTodos() {
-  document.querySelectorAll("#todo-filter button").forEach((b) => mark(b, b.dataset.filter === todoFilter));
-  const roots = buildTree(todoItems).filter((r) => todoFilter === "all" || r.kind === todoFilter);
-  const open = sortOpen(roots.filter((r) => !r.done));
+  glide($("#todo-filter"), () => document.querySelectorAll("#todo-filter button").forEach((b) => mark(b, b.dataset.filter === todoFilter)));
+  renderSortBtns();
+  const all = buildTree(todoItems);
+  const roots = all.filter((r) => todoFilter === "all" || r.kind === todoFilter);
+  buyAt = buyPlaces(all);
+  affordable = affordInOrder(all, buffer);
+  const open = sortTodos(roots.filter((r) => !r.done), todoSort);
   const done = roots.filter((r) => r.done).sort((a, b) => (b.completed_at || "").localeCompare(a.completed_at || ""));
 
   const left = open.reduce((a, r) => a + r.left, 0);
@@ -366,26 +440,34 @@ async function loadTodos() {
 
 document.querySelectorAll("#todo-filter button").forEach((b) =>
   b.addEventListener("click", () => {
+    const dir = direction($("#todo-filter"), (x) => x === b);
     todoFilter = b.dataset.filter;
     localStorage.setItem("todoFilter", todoFilter);
     if (todoFilter !== "all") $("#todo-form").kind.value = todoFilter;
     renderTodos();
+    slideIn($("#view-todo .lead"), dir);
   })
 );
 
 document.querySelectorAll("#todo-sort button").forEach((b) =>
   b.addEventListener("click", () => {
     const k = b.dataset.key;
-    todoSort[k] = todoSort[k] === "high" ? "low" : "high";
+    const by = todoSort[k];
+    todoSort[k] = by === "high" ? "low" : by === "low" && k === "price" ? "order" : "high";
     localStorage.setItem("todoSortV3", JSON.stringify(todoSort));
-    renderSortBtns();
     renderTodos();
   })
 );
 renderSortBtns();
 
 // On a phone the add form is just its title until it's used, so the list stays near the top.
-$("#todo-form").addEventListener("focusin", (e) => e.currentTarget.classList.add("open"));
+$("#todo-form").addEventListener("focusin", (e) => {
+  const form = e.currentTarget, more = form.querySelector(".more-fields");
+  if (form.classList.contains("open")) return;
+  const hidden = !more.offsetHeight; // on a laptop they're always there
+  form.classList.add("open");
+  if (hidden) unfold(more);
+});
 document.addEventListener("click", (e) => {
   const form = $("#todo-form");
   if (!form.contains(e.target) && !form.elements.title.value) form.classList.remove("open");
@@ -408,7 +490,7 @@ $("#todo-form").addEventListener("submit", onceAtATime(async (form) => {
   form.reset();
   form.kind.value = kind;
   form.elements.title.focus();
-  await loadTodos();
+  await showNew($("#todo-open"), loadTodos);
 }));
 
 /* ---------- budget ---------- */
@@ -423,19 +505,42 @@ function shiftMonth(m, delta) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-const SUBS = ["budget", "savings", "extra", "log", "buys"];
+const SUBS = ["budget", "savings", "extra", "log", "buys", "months"];
 let budgetSub = SUBS.includes(localStorage.getItem("budgetSub")) ? localStorage.getItem("budgetSub") : "budget";
 document.querySelectorAll("#view-budget .subtabs button").forEach((b) =>
-  b.addEventListener("click", () => {
+  b.addEventListener("click", async () => {
+    const dir = direction(subRow, (x) => x === b);
     budgetSub = b.dataset.sub;
     localStorage.setItem("budgetSub", budgetSub);
-    attempt(() => loadBudget({ reuse: true }));
+    if (dir) fillBars($("#budget-plan"), true);
+    await attempt(() => loadBudget({ reuse: true }));
+    if (budgetSub === b.dataset.sub) slideIn($("#budget-plan"), dir);
   })
 );
 
-// The budget tab has five pages: Budget, Savings, Extra pay, Transfers and Purchases.
+// The row of Budget tabs scrolls sideways on a phone. Fades the side that has more tabs,
+// and keeps the open tab in full view.
+const subRow = $("#view-budget .subtabs");
+function fadeSubs() {
+  subRow.classList.toggle("more-left", subRow.scrollLeft > 2);
+  subRow.classList.toggle("more-right", subRow.scrollLeft + subRow.clientWidth < subRow.scrollWidth - 2);
+}
+function revealSub(smooth) {
+  const by = (left) => subRow.scrollBy({ left, behavior: smooth === true && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
+  const open = subRow.querySelector(".active").getBoundingClientRect(), row = subRow.getBoundingClientRect();
+  const edge = 44; // clear of the fade, and shows a bit of the next tab
+  if (open.left < row.left + edge) by(open.left - row.left - edge);
+  else if (open.right > row.right - edge) by(open.right - row.right + edge);
+  fadeSubs();
+}
+subRow.addEventListener("scroll", fadeSubs, { passive: true });
+new ResizeObserver(revealSub).observe(subRow); // first shown, or the phone turned
+document.fonts.ready.then(revealSub);
+
+// The budget tab has six pages: Budget, Savings, Extra pay, Transfers, Purchases and Months.
 async function loadBudget(opts) {
-  document.querySelectorAll("#view-budget .subtabs button").forEach((b) => mark(b, b.dataset.sub === budgetSub));
+  glide(subRow, () => subRow.querySelectorAll("button").forEach((b) => mark(b, b.dataset.sub === budgetSub)));
+  revealSub(!!opts?.reuse);
   // One shared month: the Transfers arrows pick it, and Extra pay and Savings follow it.
   return loadPlan(curMonth, budgetSub, { api, fmt, toast, monthLabel, reload: () => attempt(loadBudget), turnMonth }, opts);
 }
@@ -464,7 +569,9 @@ $("#theme-toggle").addEventListener("click", () => {
 });
 paintThemeToggle();
 
-const currentView = () => (["#budget", "#todo"].includes(location.hash) ? location.hash.slice(1) : "home");
+const currentView = () => (["#budget", "#todo", "#calculator"].includes(location.hash) ? location.hash.slice(1) : "home");
+
+$("#help").addEventListener("click", () => openWelcome({ fmt, go }));
 
 /* ---------- installable app + offline ---------- */
 

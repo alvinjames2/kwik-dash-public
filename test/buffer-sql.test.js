@@ -66,18 +66,52 @@ test("unticking gives the money back", () => {
   assert.equal(balance(), 50000000);
 });
 
-test("to-do tasks (not wishlist) are never purchases", () => {
+test("a ticked to-do with a price is a purchase too; a plain chore isn't", () => {
   todo(1, "Pay water bill", 800000, { kind: "task", done: 1 });
+  todo(2, "Call the bank", null, { kind: "task", done: 1 });
+  todo(3, "Free thing", 0, { kind: "task", done: 1 });
   sync();
-  assert.deepEqual(purchases(), []);
+  assert.deepEqual(purchases().map((p) => [p.todo_id, p.amount_cents]), [[1, 800000]]);
+  assert.equal(balance(), 50000000 - 800000);
+  untick(1);
+  sync();
+  assert.equal(balance(), 50000000);
 });
 
-test("moving a ticked wish to tasks removes its purchase", () => {
+test("to-dos ticked off before they counted stay out, until ticked again", () => {
+  todo(1, "Old bill", 800000, { kind: "task", done: 1 });
+  db.exec("UPDATE todos SET not_charged = 1"); // what migration 0011 does
+  sync();
+  setCost(1, 900000);
+  assert.equal(balance(), 50000000);
+  untick(1);
+  sync();
+  tick(1);
+  sync();
+  assert.equal(balance(), 50000000 - 900000);
+});
+
+test("migration 0011 marks only to-dos that were already ticked", () => {
+  const old = new DatabaseSync(":memory:");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const run = (f) => old.exec(readFileSync(new URL(f, dir), "utf8"));
+  files.filter((f) => f < "0011").forEach(run);
+  old.exec(`DELETE FROM purchases; DELETE FROM todos; INSERT INTO todos (id, title, kind, done, cost_cents) VALUES (1, 'a', 'task', 1, 5), (2, 'b', 'task', 0, 5), (3, 'c', 'wish', 1, 5);
+    INSERT INTO purchases (todo_id, name, amount_cents, date, reverted_at) VALUES (1, 'a', 5, '2026-12-01', '2026-12-02')`); // was a wish once
+  run(files.find((f) => f.startsWith("0011")));
+  SYNC_SQL.forEach((q) => old.exec(q));
+  assert.deepEqual(old.prepare("SELECT todo_id AS id FROM purchases WHERE reverted_at IS NULL").all().map((r) => r.id), [3]);
+});
+
+test("moving a ticked wish to to-dos keeps its purchase, unless it cost nothing", () => {
   todo(1, "Chair", 1500000, { done: 1 });
+  todo(2, "Gift", null, { done: 1 });
   sync();
-  db.exec("UPDATE todos SET kind = 'task' WHERE id = 1");
+  assert.equal(purchases().length, 2);
+  db.exec("UPDATE todos SET kind = 'task'");
   sync();
-  assert.deepEqual(purchases(), []);
+  assert.deepEqual(purchases().map((p) => p.todo_id), [1]);
+  assert.equal(balance(), 50000000 - 1500000);
 });
 
 test("a parent without its own price isn't charged; its sub-items are", () => {

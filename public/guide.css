@@ -1,0 +1,30 @@
+/* The user guide (guide.html): one sheet per part, over the app's green band. */
+.guide { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.g-back { display: flex; align-items: center; min-height: 44px; color: var(--band-ink); font-weight: 500; text-underline-offset: 4px; }
+.g-back:focus-visible { outline-color: var(--spend); }
+.guide main { background: linear-gradient(var(--band-top), var(--band)) 0 0 / 100% 190px no-repeat; margin-top: -1px; padding: 14px 8px 0; }
+.guide h1 { max-width: 760px; margin: 0 auto 20px; padding: 0 8px; color: var(--band-ink); font-size: 40px; font-weight: 750; font-stretch: 92%; letter-spacing: -0.03em; line-height: 1.1; }
+.guide section { max-width: 760px; margin: 0 auto 14px; background: var(--bg); border-radius: var(--sheet); box-shadow: var(--lift); padding: 20px 16px; }
+.guide section > :first-child { margin-top: 0; }
+.guide section > :last-child { margin-bottom: 0; }
+.guide h2 { font-size: 26px; margin: 0 0 14px; }
+.guide h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; margin: 28px 0 8px; }
+.guide p, .guide li { line-height: 1.5; }
+.guide p { margin: 0 0 12px; }
+.guide ol, .guide ul { margin: 0 0 14px; padding-left: 24px; }
+.guide li { margin-bottom: 8px; padding-left: 4px; }
+.guide li::marker { color: var(--muted); font-weight: 600; }
+.guide section a { color: var(--link); text-underline-offset: 3px; }
+.guide img { display: block; width: 100%; height: auto; margin: 4px 0 18px; background: #fff; border-radius: 12px; }
+.guide table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+.guide th, .guide td { padding: 10px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.guide th { width: 34%; padding-right: 14px; font-weight: 600; }
+.guide thead th { color: var(--muted); font-size: 14px; font-weight: 500; }
+.guide tbody tr:last-child > * { border-bottom: 0; }
+@media (min-width: 860px) {
+  .guide main { padding-top: 26px; background-size: 100% 230px; }
+  .guide h1 { font-size: 52px; padding: 0; }
+  .guide section { padding: 30px 36px; margin-bottom: 24px; }
+  .guide .top-row { max-width: 824px; }
+  .guide .brand { margin-right: auto; }
+}

@@ -1,24 +1,31 @@
 // Home: the one-glance view. What's spendable in the Buffer, what this month has cost,
-// and the next wishlist item the Buffer can cover. Read-only; every figure links to the
+// and the next thing to buy. Read-only; every figure links to the
 // page where it's edited. Two calls (/plan/:month and /todos), both already used elsewhere.
 
 import { compute } from "./plan.js";
-import { buildTree, localMonth, spendable } from "./money.js";
+import { affordInOrder, buildTree, buyQueue, localMonth, spendable } from "./money.js";
+import { fillBars } from "./motion.js";
 import { el, figures } from "./ui.js";
+import { welcomeIfNew } from "./welcome.js";
 
 let h; // helpers from app.js: api, fmt, monthLabel, go
 
 const $ = (s) => document.querySelector(s);
 const PRIORITY = { 1: "High", 2: "Normal", 3: "Low" };
 
-/** The next wishlist item to buy: the highest-priority open wish the Buffer covers
- *  (ties keep the list's order: due date, then oldest). If none fit, the cheapest one. */
-export function nextWish(roots, avail) {
+/** What to buy next. With a buy order: its first item, whether it fits yet or not, then the ones
+ *  after it that fit too. Without one: the highest-priority open wish the Buffer covers (ties keep
+ *  the list's order: due date, then oldest), or the cheapest if none fit. */
+export function nextToBuy(roots, buffer) {
+  const status = affordInOrder(roots, buffer);
+  const fits = (t) => !!status.get(t.id)?.ok;
+  const queue = buyQueue(roots);
+  if (queue.length) return { item: queue[0], fits: fits(queue[0]), others: queue.slice(1).filter(fits), inOrder: true };
   const open = roots.filter((r) => r.kind === "wish" && !r.done && r.hasCost && r.left > 0);
-  const fits = avail == null ? [] : open.filter((r) => r.left <= avail).sort((a, b) => a.priority - b.priority);
-  if (fits.length) return { item: fits[0], fits: true, others: fits.slice(1), open: open.length };
+  const [item, ...others] = open.filter(fits).sort((a, b) => a.priority - b.priority);
+  if (item) return { item, fits: true, others, inOrder: false };
   const cheapest = [...open].sort((a, b) => a.left - b.left)[0];
-  return { item: cheapest || null, fits: false, others: [], open: open.length };
+  return { item: cheapest || null, fits: false, others: [], inOrder: false };
 }
 
 function row(label, value, cls = "") {
@@ -77,7 +84,7 @@ function spending(r, month) {
 function nextBuy(roots, buffer) {
   const { fmt, go } = h;
   const avail = spendable(buffer);
-  const n = nextWish(roots, avail);
+  const n = nextToBuy(roots, buffer);
   const body = [];
   if (!n.item) {
     body.push(el("div", { class: "home-empty" }, "Nothing priced on the wishlist"));
@@ -89,7 +96,7 @@ function nextBuy(roots, buffer) {
       n.fits ? row("Left after buying", fmt(avail - t.left)) : row("Short", fmt(t.left - (avail ?? 0)), "neg-val")
     );
     if (n.others.length) {
-      body.push(el("div", { class: "home-also" }, "Or instead"), ...n.others.slice(0, 4).map((o) => row(o.title, fmt(o.left))));
+      body.push(el("div", { class: "home-also" }, n.inOrder ? "Then" : "Or instead"), ...n.others.slice(0, 4).map((o) => row(o.title, fmt(o.left))));
       if (n.others.length > 4) body.push(el("div", { class: "home-more" }, `${n.others.length - 4} more within reach`));
     }
   }
@@ -97,7 +104,7 @@ function nextBuy(roots, buffer) {
     "section",
     {},
     el("h2", {}, n.fits ? "Next you can afford" : "Next to buy"),
-    el("button", { class: "home-block", type: "button", onclick: () => go("todo", "wish") }, ...body)
+    el("button", { class: "home-block", type: "button", onclick: () => go("todo", n.item && n.item.kind !== "wish" ? "all" : "wish") }, ...body)
   );
 }
 
@@ -113,4 +120,6 @@ export async function loadHome(helpers) {
   const roots = buildTree(todos.items);
   $("#home-figs").replaceChildren(bufferFigures(r, todos.buffer));
   $("#home").replaceChildren(el("div", { class: "home-grid" }, spending(r, month), nextBuy(roots, todos.buffer)));
+  fillBars($("#view-home"));
+  if (!$("#view-home").hidden) welcomeIfNew(plan, todos, h);
 }

@@ -29,8 +29,9 @@
     "ACCESS_TEAM_DOMAIN": "REPLACE_WITH_TEAM.cloudflareaccess.com",
     // Zero Trust → Access controls → Applications → Edit your app → Additional settings → "Application Audience (AUD) Tag"
     "ACCESS_AUD": "REPLACE_WITH_AUD_TAG",
-    // Only this email is let in, even if the Access policy is ever loosened by mistake
-    "ALLOWED_EMAIL": "you@example.com",
+    // Only these emails are let in, even if the Access policy is ever loosened by mistake.
+    // Each one opens only the database named next to it. To add people, see "Several people" in README.md.
+    "USERS": { "you@example.com": "DB" },
     // Any ISO currency code, such as USD, GBP or GYD
     "CURRENCY": "GYD"
   },

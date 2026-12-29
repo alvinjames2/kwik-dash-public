@@ -16,6 +16,7 @@
   <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/plan.css" />
+  <link rel="stylesheet" href="/welcome.css" />
 </head>
 <body>
   <header class="top">
@@ -25,8 +26,10 @@
         <button data-view="home" class="active">Home</button>
         <button data-view="todo">To-do</button>
         <button data-view="budget">Budget</button>
+        <button data-view="calculator">Calculator</button>
       </nav>
       <div class="who" id="who"></div>
+      <button class="help" id="help" type="button" aria-label="How Kwik works" title="How Kwik works"><span aria-hidden="true">?</span></button>
       <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme"><span class="theme-label">Dark</span></button>
     </div>
   </header>
@@ -118,9 +121,19 @@
           <button data-sub="extra">Extra pay</button>
           <button data-sub="log">Transfers</button>
           <button data-sub="buys">Purchases</button>
+          <button data-sub="months">Months</button>
         </div>
       </div></div>
       <div id="budget-plan" class="wrap"></div>
+    </section>
+
+    <!-- CALCULATOR: next month's payslip -->
+    <section id="view-calculator" class="view" hidden>
+      <div class="band"><div class="wrap">
+        <h1 class="sr">Payslip calculator</h1>
+        <div id="calc-figs"></div>
+      </div></div>
+      <div id="calc" class="wrap"></div>
     </section>
   </main>
 

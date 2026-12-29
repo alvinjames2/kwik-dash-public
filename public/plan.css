@@ -61,9 +61,29 @@ button.plan:hover { text-decoration-thickness: 2px; }
 .pl-table .pl-big { font-size: calc(18px * var(--fit, 1)); font-weight: 700; }
 .pl-table-wrap ~ .hint { margin-top: 10px; }
 
+/* Months: the one whose details are showing */
+.pl-table button.plan[aria-pressed] { color: var(--ink); min-height: 28px; }
+.pl-table button.plan[aria-pressed="true"] { text-decoration-thickness: 3px; font-weight: 700; }
+.pl-sec h3.line { margin: 18px 0 2px; }
+
 /* Transfer entry */
 .add > .tl-row { padding: 0; border-bottom: 0; }
 .add > .tl-row input { width: 9.5em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Calculator */
+#calc-figs { padding-bottom: 44px; } /* no tabs here: keeps the band as tall as on Budget */
+.calc-form .tl-row, .calc-rates .tl-row { cursor: text; }
+.calc-form .tl-row > input, .calc-form .tl-row > select, .calc-rates .tl-row > input { flex: none; width: 9.5em; font-variant-numeric: tabular-nums; }
+.calc-form .tl-row > input, .calc-rates .tl-row > input { text-align: right; }
+#calc input[aria-invalid="true"] { border-color: var(--neg); }
+#calc .tl-row small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
+#calc .tl-row small:empty { display: none; }
+.calc-sum { font-weight: 650; }
+.calc-form .tl-row + .hint { margin-top: 10px; }
+.calc-net { font-size: 20px; }
+.calc-next { margin-top: 10px; flex-wrap: wrap; }
+.calc-next .ghost { margin-left: -8px; text-align: left; }
+.calc-rates { max-width: 480px; padding: 16px 8px 0; }
 
 /* Tap-to-edit field: takes the place of the figure while it's being changed */
 .inline-edit { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: var(--ink); letter-spacing: 0; font-size: 16px; font-weight: 400; }
@@ -83,10 +103,13 @@ button.plan:hover { text-decoration-thickness: 2px; }
 .pl-exp li:has(.inline-edit) > :is(.del, .deduct), .pl-exp li:has(.main .inline-edit) > .amt { display: none; }
 
 @media (max-width: 859px) {
-  /* The list comes before the summary on Budget and Savings; forms stay on top elsewhere. */
-  #budget-plan:is([data-sub="budget"], [data-sub="savings"]) .cols { display: flex; flex-direction: column; }
-  #budget-plan:is([data-sub="budget"], [data-sub="savings"]) .cols > * { width: 100%; }
-  #budget-plan:is([data-sub="budget"], [data-sub="savings"]) .cols > .side { order: 1; }
+  /* The list comes before the summary on Budget, Savings and Months; forms stay on top elsewhere. */
+  #budget-plan:is([data-sub="budget"], [data-sub="savings"], [data-sub="months"]) .cols { display: flex; flex-direction: column; }
+  #budget-plan:is([data-sub="budget"], [data-sub="savings"], [data-sub="months"]) .cols > * { width: 100%; }
+  #budget-plan:is([data-sub="budget"], [data-sub="savings"], [data-sub="months"]) .cols > .side { order: 1; }
+  /* So on Months it's the table, not the details, that meets the last tab. */
+  #budget-plan[data-sub="months"] .cols > .lead { border-top-right-radius: 0; }
+  #view-budget #budget-plan[data-sub="months"] .cols > .side { border-top-right-radius: var(--sheet); scroll-margin-top: 14px; }
 }
 @media (max-width: 500px) {
   /* Archivo's narrow cut keeps every column on screen */

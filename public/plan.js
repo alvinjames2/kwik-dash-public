@@ -2,9 +2,46 @@
 // compute() holds every formula; render() draws it.
 
 import { localDate, localMonth } from "./money.js";
+import { suggestedPay } from "./payslip.js";
+import { fillBars, showNew } from "./motion.js";
 import { el, editable as tapToEdit, figures, onceAtATime, onWidth, shrinkToFit } from "./ui.js";
 
 /* ---------- formulas ---------- */
+
+const sum = (list) => list.reduce((s, e) => s + e.amount_cents, 0);
+
+/** Salary and bills as they were in a month. A month without a record of its own hasn't seen a
+ *  change since, so today's values apply. */
+function planIn(d, month) {
+  const rec = (d.records || []).find((r) => r.month === month);
+  return { base: rec ? rec.base_cents : d.settings.base_salary ?? 0, expenses: rec ? rec.expenses : d.expenses };
+}
+
+/** Every month from the first with a transfer or pay entered up to now, newest first:
+ *  what came in, what it cost (bills + purchases) and what was moved to savings. */
+export function monthHistory(d, now) {
+  const seen = [...d.transfers, ...d.notes, ...(d.records || [])].map((x) => x.month).filter((m) => m < now);
+  const first = seen.sort()[0] ?? now;
+  const list = [];
+  for (let m = now; m >= first && list.length < 121; m = before(m)) {
+    const { base, expenses } = planIn(d, m);
+    const buys = (d.purchases || []).filter((p) => p.date.startsWith(m));
+    const bills = sum(expenses);
+    list.push({
+      month: m, expenses, buys, bills,
+      pay: d.notes.find((n) => n.month === m)?.total_pay_cents ?? base,
+      bought: sum(buys),
+      spent: bills + sum(buys),
+      saved: sum(d.transfers.filter((t) => t.month === m)),
+    });
+  }
+  return list;
+}
+
+function before(month) {
+  const [y, m] = month.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
 
 export function compute(d) {
   const base = d.settings.base_salary ?? 0;
@@ -14,9 +51,14 @@ export function compute(d) {
   const digital = total - cash;
   const excess = base - total;
 
+  // The month being looked at, with the salary and bills it had. Goals always go by today's.
+  const then = planIn(d, d.month);
+  const thenCash = sum(then.expenses.filter((e) => e.paid_by === "cash"));
+  const month = { base: then.base, cash: thenCash, digital: sum(then.expenses) - thenCash, excess: then.base - sum(then.expenses) };
+
   // Extra Income tab: total pay typed for the month; blank means no extra.
   const totalPay = d.pay?.total_pay_cents ?? null;
-  const extra = totalPay == null ? 0 : Math.max(0, totalPay - base);
+  const extra = totalPay == null ? 0 : Math.max(0, totalPay - month.base);
 
   const active = d.accounts.filter((a) => !a.archived);
   const splitBp = active.reduce((s, a) => s + a.extra_split_bp, 0);
@@ -40,13 +82,15 @@ export function compute(d) {
 
   const accounts = active.map((a) => {
     // One split % per account, applied to the excess after expenses and to the extra pay separately.
-    const regular = Math.round((Math.max(0, excess) * a.extra_split_bp) / 10000);
+    const share = (cents) => Math.round((Math.max(0, cents) * a.extra_split_bp) / 10000);
+    const regular = share(month.excess);
+    const regularNow = share(excess);
     const fromExtra = Math.round((extra * a.extra_split_bp) / 10000);
     const bal = balance[a.id] || 0;
     const goal = a.goal_cents ?? (a.goal_months ? a.goal_months * total : null);
     // Months to reach divides by the regular transfer only.
     const monthsTo = (target) =>
-      target == null ? null : bal >= target ? 0 : regular > 0 ? Math.ceil((target - bal) / regular) : Infinity;
+      target == null ? null : bal >= target ? 0 : regularNow > 0 ? Math.ceil((target - bal) / regularNow) : Infinity;
     const milestones = a.goal_months
       ? [a.goal_months, a.stretch_months].filter(Boolean).map((m) => ({ months: m, target: m * total, monthsTo: monthsTo(m * total) }))
       : [];
@@ -58,7 +102,7 @@ export function compute(d) {
 
   const actual = d.settings.buffer_actual ?? null;
   return {
-    base, total, cash, digital, excess, totalPay, extra, splitBp, accounts, archived, logged, byMonth,
+    base, total, cash, digital, excess, month, totalPay, extra, splitBp, accounts, archived, logged, byMonth,
     transferred, transferredTotal, purchases, spent,
     plannedTotal: accounts.reduce((s, a) => s + a.planned, 0),
     bufferMin: d.settings.buffer_min ?? null,
@@ -106,7 +150,7 @@ function expenseRow(e) {
   const { fmt, api } = h;
   return el(
     "li",
-    {},
+    { "data-id": e.id },
     el(
       "div",
       { class: "main" },
@@ -160,7 +204,7 @@ function addExpenseForm() {
           method: "POST",
           body: { name: f.get("name"), amount: f.get("amount"), category: f.get("category"), paid_by: f.get("paid_by") },
         });
-        await h.reload();
+        await showNew($("#budget-plan"), h.reload);
       }),
     },
     el(
@@ -213,6 +257,7 @@ function transferForm(r, d) {
     "form",
     {
       class: "panel add",
+      "data-form": "transfers",
       onsubmit: onceAtATime(async () => {
         const amounts = {};
         inputs.forEach((i) => (amounts[i.name] = i.value.trim()));
@@ -321,10 +366,10 @@ function savingsTab(d, r, putSetting) {
   const rem = remainder?.name || "Buffer";
   const goals = r.accounts.filter((a) => a.milestones.length);
   const steps = [
-    ["Salary → Main", r.base],
-    ["Cash out", r.cash],
-    ["Digital (Main)", r.digital],
-    [`Excess → ${rem}`, r.excess],
+    ["Salary → Main", r.month.base],
+    ["Cash out", r.month.cash],
+    ["Digital (Main)", r.month.digital],
+    [`Excess → ${rem}`, r.month.excess],
     ...r.accounts.filter((a) => !a.is_remainder).map((a) => [`${rem} → ${a.name}`, a.planned]),
     ...(remainder ? [[`Stays in ${rem}`, remainder.planned]] : []),
   ];
@@ -388,6 +433,9 @@ function savingsTab(d, r, putSetting) {
 /* Extra Income tab: this month's pay and how it's split. */
 function extraTab(d, r) {
   const { fmt, api } = h;
+  // The month picked on Transfers; its year shows only when it isn't this one.
+  const label = h.monthLabel(d.month);
+  const splitMonth = d.month.slice(0, 4) === localMonth().slice(0, 4) ? label.split(" ")[0] : label;
   const split = (a) =>
     editable(pct(a.extra_split_bp), `${a.name}: percent of the excess and of extra pay (0–100)`, a.extra_split_bp / 100, (v) =>
       api(`/plan/accounts/${a.id}`, { method: "PATCH", body: { split: v } }), "money"
@@ -397,15 +445,18 @@ function extraTab(d, r) {
       ["Extra pay", fmt(r.extra)],
       [
         "Total pay",
-        editable(r.totalPay == null ? "none" : fmt(r.totalPay), "This month's total pay (blank if no extra pay)", dollars(r.totalPay), (v) =>
-          api(`/plan/months/${d.month}`, { method: "PUT", body: { total_pay: v } }), "money"
-        ),
+        [
+          editable(r.totalPay == null ? "none" : fmt(r.totalPay), "This month's total pay (blank if no extra pay)", dollars(r.totalPay), (v) =>
+            api(`/plan/months/${d.month}`, { method: "PUT", body: { total_pay: v } }), "money"
+          ),
+          payFromCalculator(d, r),
+        ],
       ],
-      ["Base", fmt(r.base)],
-      ["Excess", fmt(r.excess), r.excess < 0 ? "neg" : ""]
+      ["Base", fmt(r.month.base)],
+      ["Excess", fmt(r.month.excess), r.month.excess < 0 ? "neg" : ""]
     ),
     section(
-      "Split",
+      `Split for ${splitMonth}`,
       table(
         ["Account", "Split", "Excess", "Extra", "Total"],
         r.accounts.map((a) => [a.name, split(a), fmt(a.regular), fmt(a.fromExtra), el("b", { class: "pl-big" }, fmt(a.planned))])
@@ -413,6 +464,23 @@ function extraTab(d, r) {
       r.splitBp !== 10000 ? el("p", { class: "hint warn" }, `Split is ${pct(r.splitBp)}, not 100%`) : null,
     ),
   ];
+}
+
+/** Under Total pay: the Calculator's net pay for this month, one tap to use it. */
+function payFromCalculator(d, r) {
+  const net = suggestedPay(d.calculator, d.month);
+  if (net == null || Math.round(net * 100) === r.totalPay) return null;
+  const amount = h.fmt(Math.round(net * 100));
+  const use = el("button", { type: "button", class: "link-btn", title: `Net pay for ${h.monthLabel(d.month)} from the Calculator`, onclick: async () => {
+    use.disabled = true;
+    try {
+      await h.api(`/plan/months/${d.month}`, { method: "PUT", body: { total_pay: net } });
+      await h.reload();
+    } catch {
+      use.disabled = false; // api() has said so
+    }
+  } }, `Use ${amount}`);
+  return use;
 }
 
 /* Transfer Log tab. */
@@ -451,7 +519,7 @@ function purchaseRow(p) {
   const wish = p.todo_id != null;
   return el(
     "li",
-    { class: p.from_buffer ? "" : "off" },
+    { class: p.from_buffer ? "" : "off", "data-id": p.id },
     el(
       "div",
       { class: "main" },
@@ -460,7 +528,7 @@ function purchaseRow(p) {
         "div",
         { class: "meta" },
         editable(shortDate(p.date), "Date bought", p.date, (v) => patch({ date: v }), "date", "meta-btn"),
-        wish ? el("span", {}, "From wishlist") : null,
+        wish ? el("span", {}, "From your list") : null,
         p.from_buffer ? null : el("span", { class: "muted" }, "Not deducted")
       )
     ),
@@ -504,11 +572,12 @@ function addPurchaseForm() {
     "form",
     {
       class: "panel add",
+      "data-form": "purchase",
       onsubmit: onceAtATime(async (form) => {
         const f = new FormData(form);
         await api("/plan-purchases", { method: "POST", body: { name: f.get("name"), amount: f.get("amount"), date: f.get("date") } });
         h.toast("Purchase added");
-        await h.reload();
+        await showNew($("#budget-plan"), h.reload);
       }),
     },
     el(
@@ -551,6 +620,47 @@ function purchasesTab(d, r) {
   ];
 }
 
+/* Months tab: what each month cost, and the bills and purchases behind the one tapped. */
+let picked = null; // YYYY-MM
+
+function monthsTab(d) {
+  const { fmt, monthLabel } = h;
+  const list = monthHistory(d, localMonth());
+  const [now, ...past] = list;
+  const detail = el("div", { class: "side" });
+  const names = list.map((m) =>
+    el("button", { type: "button", class: "plan", title: "See what it went on", onclick: () => {
+      pick(m);
+      if (matchMedia("(max-width: 859px)").matches) detail.scrollIntoView({ block: "start" }); // it's under the table there
+    } }, monthLabel(m.month)));
+  function pick(m) {
+    picked = m.month;
+    names.forEach((b, i) => b.setAttribute("aria-pressed", list[i] === m));
+    detail.replaceChildren(...monthDetail(m));
+  }
+  pick(list.find((m) => m.month === picked) || now);
+  return [
+    figures(
+      ["Spent this month", fmt(now.spent)],
+      past.length > 0 && ["Average month", fmt(Math.round(past.reduce((s, m) => s + m.spent, 0) / past.length / 100) * 100)],
+      ["Saved this month", fmt(now.saved)]
+    ),
+    el("div", { class: "cols" }, detail, el("div", { class: "lead" }, section(
+      "Months",
+      table(["Month", "Pay", "Spent", "Saved"], list.map((m, i) => [names[i], fmt(m.pay), el("b", {}, fmt(m.spent)), fmt(m.saved)]))
+    ))),
+  ];
+}
+
+function monthDetail(m) {
+  const { fmt, monthLabel } = h;
+  const group = (title, total, items) => [
+    el("h3", { class: "line" }, title, el("span", { class: "num" }, fmt(total))),
+    ...items.map((e) => row(e.name, fmt(e.amount_cents))),
+  ];
+  return [section(monthLabel(m.month), ...group("Bills", m.bills, m.expenses), ...group("Purchases", m.bought, m.buys))];
+}
+
 let last = null; // the plan drawn last, so switching sub-tabs doesn't fetch it again
 let asked = 0;
 
@@ -571,8 +681,9 @@ export async function loadPlan(month, sub, helpers, { reuse = false } = {}) {
   // The Budget tab isn't tied to a month.
   // Only the Transfers tab has month arrows; Extra pay and Savings use the month picked there.
   $("#budget-plan").dataset.sub = sub;
-  const tabs = { budget: budgetTab, savings: savingsTab, extra: extraTab, log: logTab, buys: purchasesTab };
+  const tabs = { budget: budgetTab, savings: savingsTab, extra: extraTab, log: logTab, buys: purchasesTab, months: monthsTab };
   const [figs, ...page] = (tabs[sub] || budgetTab)(d, r, putSetting).filter(Boolean);
   $("#budget-figs").replaceChildren(figs);
   $("#budget-plan").replaceChildren(...page);
+  fillBars($("#budget-plan"));
 }

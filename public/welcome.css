@@ -1,0 +1,88 @@
+/* Welcome cards (welcome.js): the app's own green band and sheet, one screen per card.
+   Full screen on a phone, a two-column window on a laptop. */
+html:has(.welcome[open]) { overflow: hidden; }
+.welcome {
+  --cut: 210px; /* how far the green reaches down behind the sheet */
+  width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: linear-gradient(var(--band-top), var(--band)) 0 0 / 100% calc(var(--cut) + 52px + env(safe-area-inset-top)) no-repeat var(--ground);
+  color: var(--ink); overflow: hidden;
+}
+.welcome[open] { display: flex; flex-direction: column; }
+.welcome::backdrop { background: rgba(5, 20, 14, .6); }
+.w-top { flex: none; display: flex; align-items: center; min-height: 52px; padding: env(safe-area-inset-top) var(--gutter) 0; color: var(--band-ink); }
+.w-top .brand { margin-right: auto; }
+.w-skip { background: none; color: var(--band-ink); padding: 0 0 0 16px; font-weight: 500; }
+.w-guide { display: flex; align-items: center; min-height: 44px; color: var(--band-ink); font-size: 15px; font-weight: 500; text-underline-offset: 4px; }
+:is(.w-skip, .w-guide):focus-visible { outline-color: var(--spend); }
+
+.w-track { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior: contain; scrollbar-width: none; outline: none; }
+.w-track::-webkit-scrollbar { display: none; }
+.w-card { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; overflow-y: auto; }
+.w-art { flex: none; padding: 14px 8px 0; }
+.w-text { padding: clamp(18px, 5vh, 44px) var(--gutter) 12px; }
+.w-text h2 { font-size: 27px; font-weight: 750; letter-spacing: -0.025em; line-height: 1.12; margin: 0 0 10px; text-wrap: balance; }
+.w-text p { margin: 0; color: var(--ink-2); font-size: 17px; line-height: 1.45; }
+
+.w-fig { display: flex; flex-direction: column; height: 112px; padding: 0 8px; color: var(--band-ink); white-space: nowrap; }
+.w-fig > span { color: var(--band-2); font-size: 14px; }
+.w-fig > b { font-size: clamp(42px, 13vw, 54px); font-weight: 750; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1.1; }
+.w-fig > b.spend { color: var(--spend); }
+.w-fig .bar { margin-top: 8px; }
+.w-fig .buffer-bar { height: 16px; border-radius: 8px; background: rgba(0, 0, 0, .28); }
+.w-fig .buffer-bar > i { border-radius: 8px; background: var(--spend); }
+.w-sheet { background: var(--bg); border-radius: var(--sheet); box-shadow: var(--lift); padding: 10px 16px; min-height: 228px; display: grid; align-content: space-evenly; }
+.w-sheet h3 { color: var(--muted); }
+.w-sheet .home-big { margin: 0; }
+.w-sheet .list { border-top: 0; }
+.w-sheet .place { display: grid; place-items: center; }
+.w-sheet .acct { padding: 6px 0; gap: 6px; }
+.w-sheet .acct small { margin-left: 8px; color: var(--muted); font-size: 14px; font-weight: 400; }
+.w-sheet .acct .line b { font-size: 18px; }
+.w-under { color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
+.w-field { min-width: 7em; padding: 5px 11px; text-align: right; background: var(--field); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--dent); }
+.w-buttons { align-items: center; padding: 8px 0 4px; }
+.w-ghost { color: var(--link); font-weight: 600; font-size: 14px; }
+.w-primary { background: var(--btn); color: var(--on-btn); box-shadow: var(--press); border-radius: var(--radius); padding: 8px 22px; font-weight: 600; font-size: 15px; }
+
+/* A phone's home screen with Kwik on it */
+.w-phone { display: grid; grid-template-columns: repeat(4, 60px); justify-content: space-between; gap: 18px 0; max-width: 340px; height: 308px; overflow: hidden; margin: 0 auto; padding: 30px 24px 0; background: var(--bg); border-radius: 34px 34px 0 0; box-shadow: var(--lift); mask-image: linear-gradient(#000 70%, transparent); }
+.w-phone > i { height: 60px; border-radius: 16px; background: var(--track); }
+.w-app { display: grid; justify-items: center; gap: 5px; height: 60px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.w-app img { display: block; border-radius: 16px; box-shadow: var(--lift); }
+
+.w-foot { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 8px var(--gutter) calc(18px + env(safe-area-inset-bottom)); }
+.w-foot .ghost { justify-self: start; margin-left: -8px; }
+.w-foot .primary { justify-self: end; min-height: 48px; }
+.w-dots { display: flex; gap: 7px; }
+.w-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--line-strong); opacity: .55; transition: width .2s; }
+.w-dots i.on { width: 22px; background: var(--link); opacity: 1; }
+
+/* The ? in the header: a 44px target around a smaller ring */
+.help { flex: none; display: grid; place-items: center; width: 44px; padding: 0; background: none; }
+.help span { display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--band-2); border-radius: 50%; color: var(--band-ink); font-size: 14px; font-weight: 700; line-height: 1; }
+.help:hover span { background: var(--band-line); }
+.help:focus-visible { outline-color: var(--spend); }
+
+@media (max-width: 859px) and (max-height: 700px) {
+  .w-art { padding-top: 0; }
+  .w-text { padding-top: 16px; }
+  .w-fig { height: 104px; }
+  .w-sheet { min-height: 200px; padding: 6px 16px; }
+  .w-sheet .tl-row { min-height: 40px; padding: 5px 0; }
+  .w-buttons { padding: 6px 0 2px; }
+  .w-text h2 { font-size: 23px; margin-bottom: 6px; }
+  .w-text p { font-size: 15.5px; line-height: 1.4; }
+}
+@media (min-width: 860px) {
+  .welcome { width: 900px; height: 520px; max-height: calc(100% - 32px); margin: auto; border-radius: 28px; box-shadow: var(--lift); background: linear-gradient(var(--band-top), var(--band)) 0 0 / 450px 100% no-repeat var(--bg); }
+  .w-top { position: absolute; z-index: 1; left: 0; right: 0; min-height: 76px; pointer-events: none; }
+  .w-top :is(button, a) { pointer-events: auto; color: var(--link); }
+  .w-top :is(button, a):focus-visible { outline-color: var(--link); }
+  .w-card { flex-direction: row; align-items: center; }
+  .w-art { width: 450px; padding: 88px 32px 24px; align-self: stretch; }
+  .w-fig { height: 122px; padding: 0 4px; }
+  .w-fig > b { font-size: 54px; }
+  .w-text { flex: 1; padding: 40px 44px 60px; margin: 0; }
+  .w-text h2 { font-size: 32px; }
+  .w-foot { position: absolute; left: 450px; right: 0; bottom: 0; padding: 0 32px 26px 44px; }
+}

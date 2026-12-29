@@ -2,7 +2,7 @@
 // nothing else would notice a typo: this checks syntax, imports and names that don't exist.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -41,6 +41,14 @@ test("every script and stylesheet is saved for offline use", () => {
   for (const f of readdirSync(dir).filter((f) => /\.(js|css)$/.test(f) && f !== "sw.js")) assert.ok(sw.includes(`"/${f}"`), `${f} is missing from SHELL in sw.js`);
 });
 
+test("the user guide opens offline, pictures included", () => {
+  const sw = readFileSync(dir + "sw.js", "utf8");
+  const pictures = [...readFileSync(dir + "guide.html", "utf8").matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(pictures.length);
+  for (const f of ["/guide", ...pictures]) assert.ok(sw.includes(`"${f}"`), `${f} is missing from SHELL in sw.js`);
+  for (const f of pictures) assert.ok(existsSync(dir + f), `${f} doesn't exist`);
+});
+
 test("no inline scripts: the security policy (_headers) would block them", () => {
-  assert.doesNotMatch(readFileSync(dir + "index.html", "utf8"), /<script(?![^>]*\bsrc=)|\son\w+=/i);
+  for (const page of ["index.html", "guide.html"]) assert.doesNotMatch(readFileSync(dir + page, "utf8"), /<script(?![^>]*\bsrc=)|\son\w+=/i, page);
 });

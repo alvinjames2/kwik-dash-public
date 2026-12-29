@@ -3,13 +3,21 @@
 
 const PURCHASE_DATE = `date(COALESCE(t.completed_at, 'now'), '-4 hours')`; // UTC−4. Change '-4 hours' to your own offset from UTC (also in migrations/0008_purchases.sql and its test).
 
-/** Brings the wishlist purchases in line with the to-do list. Run all of them, in order.
+// Ticked items that are purchases: every wish, and to-dos with a price (a plain chore isn't one).
+// not_charged = ticked off before to-dos counted (migration 0011).
+const BOUGHT = `t.done = 1 AND (t.kind = 'wish' OR (t.cost_cents > 0 AND t.not_charged = 0))`;
+
+/** Brings the list's purchases in line with the to-do list. Run all of them, in order.
  *  A purchase is hidden (reverted_at), not deleted, when its item is ticked back open, so the
  *  price paid, date and "don't deduct" mark survive an accidental untick. */
 export const SYNC_SQL = [
-  // Hide purchases whose item was ticked back open or stopped being a wish.
+  // An old to-do ticked back open is like any other from now on.
+  `UPDATE todos SET not_charged = 0 WHERE not_charged = 1 AND done = 0`,
+
+  // Hide purchases whose item was ticked back open, or became a to-do that cost nothing.
   `UPDATE purchases SET reverted_at = datetime('now')
-   WHERE reverted_at IS NULL AND todo_id IN (SELECT id FROM todos WHERE done = 0 OR kind != 'wish')`,
+   WHERE reverted_at IS NULL AND todo_id IN (SELECT id FROM todos WHERE done = 0
+       OR (kind = 'task' AND COALESCE(cost_cents, 0) = 0 AND purchases.amount_cents = 0))`,
 
   // Ticked again: bring the purchase back. Within a day it was a slip, so the date stays;
   // later than that it's a new buy, dated when it was ticked.
@@ -18,19 +26,19 @@ export const SYNC_SQL = [
                  ELSE (SELECT ${PURCHASE_DATE} FROM todos t WHERE t.id = purchases.todo_id) END,
      reverted_at = NULL
    WHERE reverted_at IS NOT NULL
-     AND todo_id IN (SELECT t.id FROM todos t WHERE t.kind = 'wish' AND t.done = 1
+     AND todo_id IN (SELECT t.id FROM todos t WHERE ${BOUGHT}
                        AND (t.cost_cents IS NOT NULL OR purchases.amount_cents > 0
                             OR NOT EXISTS (SELECT 1 FROM todos k WHERE k.parent_id = t.id)))`,
 
   // A hidden purchase whose item has been deleted can never come back.
   `DELETE FROM purchases WHERE reverted_at IS NOT NULL AND todo_id IS NULL`,
 
-  // Add a purchase for every ticked wishlist item that has none.
+  // Add a purchase for every bought item that has none.
   // A ticked parent with no price of its own is skipped: its sub-items carry the cost.
   `INSERT INTO purchases (todo_id, name, amount_cents, date)
    SELECT t.id, t.title, COALESCE(t.cost_cents, 0), ${PURCHASE_DATE}
    FROM todos t
-   WHERE t.kind = 'wish' AND t.done = 1
+   WHERE ${BOUGHT}
      AND (t.cost_cents IS NOT NULL OR NOT EXISTS (SELECT 1 FROM todos k WHERE k.parent_id = t.id))
      AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.todo_id = t.id)`,
 ];

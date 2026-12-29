@@ -1,9 +1,9 @@
 // To-do / wishlist money: cost roll-ups and "Can afford / Short" (public/money.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, spendable, affordStatus, localDate, localMonth } from "../public/money.js";
+import { affordInOrder, buildTree, spendable, localDate, localMonth } from "../public/money.js";
 
-const item = (id, cost, extra = {}) => ({ id, parent_id: null, done: 0, cost_cents: cost, ...extra });
+const item = (id, cost, extra = {}) => ({ id, parent_id: null, priority: 2, done: 0, cost_cents: cost, ...extra });
 
 test("an item's total and what's left include its sub-items", () => {
   const [p] = buildTree([
@@ -33,6 +33,8 @@ test("a ticked item has nothing left to spend", () => {
 });
 
 const buffer = { name: "Buffer", balance: 300000, min: 250000 };
+// One item by itself, without a buy order (test/buy-order.test.js has the rest).
+const affordStatus = (t, b) => affordInOrder([t], b).get(t.id) ?? null;
 
 test("available = Buffer balance − minimum, negative shown as-is", () => {
   assert.equal(spendable(buffer), 50000);
@@ -75,23 +77,22 @@ test("this month is taken from local time, not UTC", () => {
   assert.equal(localMonth(new Date(2027, 0, 1, 0, 5)), "2027-01");
 });
 
-/* Home › "Next you can afford" (nextWish in public/home.js). */
-import { nextWish } from "../public/home.js";
+/* Home › "Next you can afford" (nextToBuy in public/home.js). */
+import { nextToBuy } from "../public/home.js";
 
 const wish = (id, cost, priority, extra = {}) => item(id, cost, { kind: "wish", priority, ...extra });
 
 test("next wish: highest priority that fits, ties keep list order", () => {
   const roots = buildTree([wish(1, 40000, 2), wish(2, 45000, 1), wish(3, 10000, 1), wish(4, 90000, 1)]);
-  const n = nextWish(roots, 50000);
+  const n = nextToBuy(roots, buffer);
   assert.equal(n.fits, true);
   assert.equal(n.item.id, 2); // priority 1, fits; #4 is priority 1 too but too dear
   assert.deepEqual(n.others.map((o) => o.id), [3, 1]);
-  assert.equal(n.open, 4);
 });
 
 test("next wish: none fits → cheapest one, marked short", () => {
   const roots = buildTree([wish(1, 80000, 1), wish(2, 60000, 3)]);
-  const n = nextWish(roots, 50000);
+  const n = nextToBuy(roots, buffer);
   assert.equal(n.fits, false);
   assert.equal(n.item.id, 2);
 });
@@ -105,12 +106,12 @@ test("next wish: tasks, ticked, unpriced and fully-bought items are skipped", ()
     wish(5, 100, 1, { parent_id: 4, done: 1 }),
     wish(6, 30000, 2),
   ]);
-  assert.equal(nextWish(roots, 50000).item.id, 6);
-  assert.equal(nextWish(buildTree([wish(1, null, 1)]), 50000).item, null);
+  assert.equal(nextToBuy(roots, buffer).item.id, 6);
+  assert.equal(nextToBuy(buildTree([wish(1, null, 1)]), buffer).item, null);
 });
 
 test("next wish: no Buffer set up → nothing fits", () => {
-  const n = nextWish(buildTree([wish(1, 100, 1)]), null);
+  const n = nextToBuy(buildTree([wish(1, 100, 1)]), null);
   assert.equal(n.fits, false);
   assert.equal(n.item.id, 1);
 });

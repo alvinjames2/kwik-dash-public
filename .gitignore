@@ -1,5 +1,6 @@
 node_modules/
 .wrangler/
+.migrations-2/
 .dev.vars
 backups/
 *.sql.gz

@@ -1,6 +1,6 @@
 # kwik·dash
 
-A personal to-do list, wishlist and monthly budget that you host yourself. It's an installable phone app and runs on Cloudflare's free plan.
+A personal to-do list, wishlist, monthly budget and payslip calculator that you host yourself. It's an installable phone app and runs on Cloudflare's free plan.
 
 It comes with made-up sample data so you can see how it works. Your copy has its own database, on your own Cloudflare account, and nobody else can see it.
 
@@ -9,7 +9,7 @@ It comes with made-up sample data so you can see how it works. Your copy has its
 | Front-end (`public/`) | Workers static assets |
 | API (`src/`) | Worker using Hono |
 | Database (`migrations/`) | D1 (SQLite) |
-| Login | Cloudflare Access: only your email can sign in |
+| Login | Cloudflare Access: only the emails you list can sign in |
 
 ## Try it on your computer
 
@@ -38,7 +38,7 @@ In `wrangler.jsonc`, either:
 - **You have a domain on Cloudflare:** change `dash.example.com` to the address you want.
 - **You don't:** delete the `routes` line and set `workers_dev` to `true`. You'll get a free `kwik-dash.<your-name>.workers.dev` address.
 
-Also set `CURRENCY`, and `ALLOWED_EMAIL` to the email you'll sign in with.
+Also set `CURRENCY`, and in `USERS` replace `you@example.com` with the email you'll sign in with.
 
 ### 4. Deploy
 ```bash
@@ -63,10 +63,32 @@ Create a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit** fo
 
 Until then GitHub only runs the tests.
 
+## Several people, one address
+
+Each person can have a private dashboard of their own at the same address. `USERS` in `wrangler.jsonc` maps each email to its own database, and an email that isn't listed is refused. To add someone:
+
+1. In `wrangler.jsonc`, add a database after the first one. Leave the id as it is: the next deploy creates the database and fills it in.
+   ```jsonc
+   {
+     "binding": "DB_2",
+     "database_name": "kwik-dash-2",
+     "database_id": "SET_ON_DEPLOY",
+     "migrations_dir": ".migrations-2"
+   }
+   ```
+2. Add their email to `USERS`: `"friend@example.com": "DB_2"`.
+3. In `package.json`, add `&& wrangler d1 migrations apply DB_2 --local` to `db:migrate:local`, and the same with `--remote` to `db:migrate:remote`.
+4. Add their email to the Cloudflare Access policy, then run `npm run deploy`.
+
+They start with an empty dashboard, not the sample data (`migrations-starter/` holds the blank versions). For a third person use `DB_3`, and keep `.migrations-2`. To open someone else's dashboard on your computer, add `DEV_EMAIL=<their email>` to `.dev.vars`.
+
 ## Good to know
 
-- **Time zone:** purchases made by ticking a wishlist item are dated in UTC−4. To change it, edit `'-4 hours'` in `src/buffer-sql.ts` (and `migrations/0008_purchases.sql` and the date test) before your first deploy.
-- **Backups:** `npm run db:backup` saves a copy of your live database in `backups/`, which git ignores. It holds your real figures, so never put one in a public repo. `node scripts/check-backup.mjs <file>` checks that a copy restores.
+- **Updating from an older copy:** `ALLOWED_EMAIL` is now `USERS`. Replace it with `"USERS": { "<your email>": "DB" }`, or nobody can sign in.
+- **Calculator:** it works out a payslip under Guyana's 2026 PAYE and NIS rules. The rates can be edited in the app; the rules are in `public/payslip.js`.
+- **Guide:** tap **?** in the header for the welcome cards, which link to the full guide at `/guide`.
+- **Time zone:** purchases made by ticking a wishlist item are dated in UTC−4. To change it, edit `'-4 hours'` in `src/buffer-sql.ts` and the `4` in `src/month-sql.ts` (and `migrations/0008_purchases.sql` and the date tests) before your first deploy.
+- **Backups:** `npm run db:backup` saves a copy of your live database (`DB` only) in `backups/`, which git ignores. It holds your real figures, so never put one in a public repo. `node scripts/check-backup.mjs <file>` checks that a copy restores.
 - **Database changes:** add a new numbered file in `migrations/`. Never edit one you've already deployed.
 - **Phone:** open your address in Chrome → menu → **Install app**. It shows the last data it loaded when you're offline, but can't save until you're back online.
 
@@ -77,7 +99,7 @@ npm run typecheck
 
 ## How it's secured
 
-1. Cloudflare Access blocks everyone except your email.
-2. The Worker checks the Access login itself (`src/auth.ts`) and refuses everything if it isn't set up.
+1. Cloudflare Access blocks everyone except the emails you allow.
+2. The Worker checks the Access login itself (`src/auth.ts`), refuses everything if it isn't set up, and opens only that person's database.
 3. The API refuses changes sent from other sites, and `public/_headers` sets a Content-Security-Policy.
 4. All SQL is parameterized, and the UI never uses `innerHTML` for your text.

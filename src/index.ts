@@ -2,8 +2,13 @@ import { Hono } from "hono";
 import type { AppEnv } from "./types";
 import { requireAccess } from "./auth";
 import plan from "./plan";
-import purchases, { syncWishPurchases } from "./purchases";
+import calculator from "./calculator";
+import purchases, { syncPurchases } from "./purchases";
 import { BUFFER_BALANCE_SQL, PRICE_FOLLOWS_SQL } from "./buffer-sql";
+import { PLACE_SQL } from "./buy-order";
+import { TICK_BELOW_SQL, UNTICK_BELOW_SQL } from "./todo-sql";
+import { currentMonth } from "./month-sql";
+import { widgetData } from "./widget-data";
 import { BadRequest, body, cents, date, int, isBlank, oneOf, str } from "./validate";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -48,7 +53,7 @@ function url(v: unknown): string | null {
 app.get("/todos", async (c) => {
   // Every open top-level item plus the 30 most recently finished ones, each with all of
   // its sub-items, in one query. The client builds the tree and the cost roll-ups.
-  const db = c.env.DB;
+  const db = c.get("db");
   const [todos, settings, buffer] = await db.batch([
     db.prepare(
     `WITH RECURSIVE
@@ -82,7 +87,7 @@ app.get("/todos", async (c) => {
 
 app.post("/todos", async (c) => {
   const b = await body(c);
-  const db = c.env.DB;
+  const db = c.get("db");
   let parentId: number | null = null;
   let kind = b.kind === undefined ? null : oneOf(b.kind, "kind", ["task", "wish"] as const);
   if (b.parent_id !== undefined && b.parent_id !== null) {
@@ -110,7 +115,7 @@ app.post("/todos", async (c) => {
   // Adding an open sub-item to a finished parent reopens the parent chain.
   if (parentId) {
     await reopenAncestors(db, parentId);
-    await syncWishPurchases(db);
+    await syncPurchases(db);
   }
   return c.json(row, 201);
 });
@@ -131,7 +136,7 @@ const reopenAncestors = (db: D1Database, id: number) =>
 app.patch("/todos/:id", async (c) => {
   const id = int(c.req.param("id"), "id");
   const b = await body(c);
-  const db = c.env.DB;
+  const db = c.get("db");
   const sets: string[] = [];
   const vals: unknown[] = [];
   const add = (col: string, v: unknown) => {
@@ -141,7 +146,12 @@ app.patch("/todos/:id", async (c) => {
   if ("title" in b) add("title", str(b.title, "title", { max: 200 }));
   if ("notes" in b) add("notes", str(b.notes, "notes", { max: 2000, optional: true }));
   if ("due_date" in b) add("due_date", date(b.due_date, "due_date", true));
-  if ("priority" in b) add("priority", oneOf(Number(b.priority), "priority", [1, 2, 3] as const));
+  if ("priority" in b) {
+    add("priority", oneOf(Number(b.priority), "priority", [1, 2, 3] as const));
+    // The buy order is a place within one priority, so moving to another drops it.
+    // (The right-hand side sees the row as it was before this update.)
+    sets.push(`buy_order = CASE WHEN priority = ?${vals.length} THEN buy_order END`);
+  }
   if ("kind" in b) add("kind", oneOf(b.kind, "kind", ["task", "wish"] as const));
   let newCost: number | null | undefined;
   if ("cost" in b) add("cost_cents", (newCost = optCents(b.cost, "cost")));
@@ -156,36 +166,44 @@ app.patch("/todos/:id", async (c) => {
   vals.push(id);
   const update = db.prepare(`UPDATE todos SET ${sets.join(", ")} WHERE id = ?${vals.length} RETURNING *`).bind(...vals);
   // A bought item's purchase follows its price (compares with the old one, so it runs first).
-  const res = await db.batch(newCost === undefined ? [update] : [db.prepare(PRICE_FOLLOWS_SQL).bind(newCost, id), update]);
+  const first: D1PreparedStatement[] = [];
+  if (newCost !== undefined) first.push(db.prepare(PRICE_FOLLOWS_SQL).bind(newCost, id));
+  if (done === 0) first.push(db.prepare(UNTICK_BELOW_SQL).bind(id)); // needs to see the item still ticked
+  const res = await db.batch([...first, update]);
   const row = res[res.length - 1].results[0];
   if (!row) return c.json({ error: "Not found" }, 404);
 
   if (done === 1) {
-    // Finishing an item finishes everything under it.
-    await db
-      .prepare(
-        `WITH RECURSIVE down(id) AS (
-           SELECT id FROM todos WHERE parent_id = ?1
-           UNION ALL
-           SELECT t.id FROM todos t JOIN down ON t.parent_id = down.id
-         )
-         UPDATE todos SET done = 1, completed_at = datetime('now')
-         WHERE done = 0 AND id IN (SELECT id FROM down)`
-      )
-      .bind(id)
-      .run();
+    await db.prepare(TICK_BELOW_SQL).bind(id).run();
   } else if (done === 0) {
     await reopenAncestors(db, id);
   }
-  // Ticked-off wishlist items are purchases from the Buffer (Budget › Purchases).
-  if (done !== null || "kind" in b || "cost" in b) await syncWishPurchases(db);
+  // Ticked-off wishes and priced to-dos are purchases from the Buffer (Budget › Purchases).
+  if (done !== null || "kind" in b || "cost" in b) await syncPurchases(db);
   return c.json(row);
+});
+
+// Which item (wish or to-do) to buy first within its priority. position: 1 = first, null = no order.
+app.put("/todos/:id/buy-order", async (c) => {
+  const id = int(c.req.param("id"), "id");
+  const b = await body(c);
+  const position = b.position === null ? null : int(b.position, "position");
+  const db = c.get("db");
+  const t = await db.prepare(`SELECT done, parent_id FROM todos WHERE id = ?1`).bind(id)
+    .first<{ done: number; parent_id: number | null }>();
+  if (!t) return c.json({ error: "Not found" }, 404);
+  if (t.done || t.parent_id) throw new BadRequest("Only open main items have a buy order");
+  await (position === null
+    ? db.prepare(`UPDATE todos SET buy_order = NULL WHERE id = ?1`).bind(id)
+    : db.prepare(PLACE_SQL).bind(id, position)
+  ).run();
+  return c.body(null, 204);
 });
 
 app.delete("/todos/:id", async (c) => {
   const id = int(c.req.param("id"), "id");
   // Removes the item and all of its sub-items (doesn't rely on the foreign-key pragma).
-  await c.env.DB.prepare(
+  await c.get("db").prepare(
     `WITH RECURSIVE down(id) AS (
        SELECT ?1
        UNION ALL
@@ -195,7 +213,7 @@ app.delete("/todos/:id", async (c) => {
   )
     .bind(id)
     .run();
-  await syncWishPurchases(c.env.DB); // drops hidden purchases of the deleted items
+  await syncPurchases(c.get("db")); // drops hidden purchases of the deleted items
   return c.body(null, 204);
 });
 
@@ -203,6 +221,20 @@ app.delete("/todos/:id", async (c) => {
 
 app.route("/plan", plan);
 app.route("/plan-purchases", purchases);
+app.route("/calculator", calculator);
+
+/* ───────────── The Android app's widgets ───────────── */
+
+// Everything they show in one answer: the same two calls as Home, then the dashboard's own sums.
+app.get("/widgets", async (c) => {
+  const ask = async (path: string) => {
+    const res = await app.request(`/api${path}`, { headers: c.req.raw.headers }, c.env);
+    if (!res.ok) throw new Error(`${path}: ${res.status}`);
+    return res.json();
+  };
+  const [plan, todos] = await Promise.all([ask(`/plan/${currentMonth()}`), ask("/todos")]);
+  return c.json(widgetData(plan, todos));
+});
 
 app.all("*", (c) => c.json({ error: "Not found" }, 404));
 

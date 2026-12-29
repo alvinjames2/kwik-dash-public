@@ -4,13 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "dev": "npm run db:migrate:local && wrangler dev",
     "test": "node --test --disable-warning=ExperimentalWarning \"test/*.test.js\"",
     "typecheck": "tsc --noEmit",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:migrate:local": "node scripts/second-db.mjs --local && wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "node scripts/second-db.mjs && wrangler d1 migrations apply DB --remote",
     "db:backup": "mkdir -p backups && wrangler d1 export DB --remote --output=backups/kwik-dash-$(date +%Y%m%d).sql",
-    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+    "deploy": "npm run db:migrate:remote && wrangler deploy"
   },
   "dependencies": {
     "hono": "^4.10.0",
@@ -18,6 +18,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251201.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.6.0",
     "wrangler": "^4.50.0"
   }

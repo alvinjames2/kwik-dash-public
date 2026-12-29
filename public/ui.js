@@ -1,5 +1,7 @@
 // Small shared pieces of UI: element builder, forms that can't be sent twice, tap-to-edit fields.
 
+import { savingLabel } from "./motion.js";
+
 export function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -70,14 +72,18 @@ export function onceAtATime(save) {
     busy = true;
     const form = e.currentTarget;
     const btn = form.querySelector("[type=submit]");
+    const finish = savingLabel(form, btn);
+    let worked = false;
     if (btn) btn.disabled = true;
     try {
       await save(form);
+      worked = true;
     } catch {
       // what was typed stays in the form, ready to try again
     } finally {
       busy = false;
       if (btn) btn.disabled = false;
+      finish(worked);
     }
   };
 }

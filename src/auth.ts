@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler, Next } from "hono";
 import type { AppEnv } from "./types";
+import { databaseFor } from "./users";
 
 // Cache the key set per isolate so we don't refetch Access certs on every request.
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
@@ -10,14 +11,15 @@ let jwksDomain = "";
  * Checks the Cloudflare Access JWT on every /api request.
  * Access already blocks outsiders at the edge; this is a second lock in case
  * the Access app or policy is ever misconfigured. It fails closed.
+ * The verified email then decides whose database the request gets.
  */
 export const requireAccess: MiddlewareHandler<AppEnv> = async (c, next) => {
   const env = c.env;
 
   // Local development only: set DEV_BYPASS_AUTH=true in .dev.vars (never committed).
+  // DEV_EMAIL picks whose dashboard to open; without it, the first person in USERS.
   if (env.DEV_BYPASS_AUTH === "true") {
-    c.set("email", "dev@localhost");
-    return next();
+    return openFor(c, env.DEV_EMAIL || Object.keys(env.USERS)[0], next);
   }
 
   const token = c.req.header("Cf-Access-Jwt-Assertion");
@@ -31,15 +33,22 @@ export const requireAccess: MiddlewareHandler<AppEnv> = async (c, next) => {
     jwksDomain = issuer;
   }
 
+  let email: string;
   try {
     const { payload } = await jwtVerify(token, jwks, { issuer, audience: env.ACCESS_AUD });
-    const email = String(payload.email ?? "").toLowerCase();
-    if (!email || (env.ALLOWED_EMAIL && email !== env.ALLOWED_EMAIL.toLowerCase())) {
-      return c.json({ error: "forbidden" }, 403);
-    }
-    c.set("email", email);
+    email = String(payload.email ?? "").toLowerCase();
   } catch {
     return c.json({ error: "unauthorized" }, 401);
   }
-  return next();
+  return openFor(c, email, next);
 };
+
+async function openFor(c: Context<AppEnv>, email: string, next: Next) {
+  const db = databaseFor<D1Database>(c.env, email);
+  if (!db) return c.json({ error: "forbidden" }, 403);
+  c.set("email", email);
+  c.set("db", db);
+  await next();
+  // Tells the service worker whose data this is, so saved copies never cross between people.
+  c.header("x-kwik-user", encodeURIComponent(email));
+}
