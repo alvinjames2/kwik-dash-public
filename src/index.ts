@@ -148,9 +148,10 @@ app.patch("/todos/:id", async (c) => {
   if ("due_date" in b) add("due_date", date(b.due_date, "due_date", true));
   if ("priority" in b) {
     add("priority", oneOf(Number(b.priority), "priority", [1, 2, 3] as const));
-    // The buy order is a place within one priority, so moving to another drops it.
+    // A main item's buy order is a place within one priority, so moving to another drops it.
+    // A sub-item's is among its siblings, whatever their priority, so it stays.
     // (The right-hand side sees the row as it was before this update.)
-    sets.push(`buy_order = CASE WHEN priority = ?${vals.length} THEN buy_order END`);
+    sets.push(`buy_order = CASE WHEN parent_id IS NOT NULL OR priority = ?${vals.length} THEN buy_order END`);
   }
   if ("kind" in b) add("kind", oneOf(b.kind, "kind", ["task", "wish"] as const));
   let newCost: number | null | undefined;
@@ -183,16 +184,15 @@ app.patch("/todos/:id", async (c) => {
   return c.json(row);
 });
 
-// Which item (wish or to-do) to buy first within its priority. position: 1 = first, null = no order.
+// Which item (wish or to-do) to buy first: a main item within its priority, a sub-item within its parent. position: 1 = first, null = no order.
 app.put("/todos/:id/buy-order", async (c) => {
   const id = int(c.req.param("id"), "id");
   const b = await body(c);
   const position = b.position === null ? null : int(b.position, "position");
   const db = c.get("db");
-  const t = await db.prepare(`SELECT done, parent_id FROM todos WHERE id = ?1`).bind(id)
-    .first<{ done: number; parent_id: number | null }>();
+  const t = await db.prepare(`SELECT done FROM todos WHERE id = ?1`).bind(id).first<{ done: number }>();
   if (!t) return c.json({ error: "Not found" }, 404);
-  if (t.done || t.parent_id) throw new BadRequest("Only open main items have a buy order");
+  if (t.done) throw new BadRequest("Only open items have a buy order");
   await (position === null
     ? db.prepare(`UPDATE todos SET buy_order = NULL WHERE id = ?1`).bind(id)
     : db.prepare(PLACE_SQL).bind(id, position)

@@ -65,6 +65,37 @@ test("positions shown have no gaps, and an unordered wish can go last", () => {
   assert.equal(places.has(7), false); // a plain chore
 });
 
+test("sub-items have one order inside their own item, whatever their priority", () => {
+  const { db, place, order } = setup();
+  const add = db.prepare("INSERT INTO todos (id, title, kind, priority, parent_id) VALUES (?, ?, 'wish', ?, ?)");
+  add.run(10, "a", 2, 1); add.run(11, "b", 1, 1); add.run(12, "c", 2, 1); add.run(20, "other parent", 2, 2);
+  const at = (id) => db.prepare("SELECT buy_order AS n FROM todos WHERE id = ?").get(id).n;
+  place(1, 1); place(2, 2); place(20, 1);
+  place(10, 1); place(11, 2); place(12, 1);
+  assert.deepEqual([12, 10, 11].map(at), [1, 2, 3]);
+  assert.equal(at(20), 1);
+  assert.deepEqual(order().filter(([id]) => id < 10), [[1, 1], [2, 2]]); // main items untouched
+  place(3, 1);
+  assert.deepEqual([3, 1, 2, 12, 10, 11, 20].map(at), [1, 2, 3, 1, 2, 3, 1]); // and the other way round
+});
+
+test("sub-items sort by their order, then the rest; bought ones lose their place", () => {
+  const sub = { parent_id: 1 };
+  const roots = buildTree([
+    wish(1, null, 1), wish(2, 10, 2, 3, sub), wish(3, 20, 1, null, sub), wish(4, 5, 3, 2, sub),
+    wish(5, 99, 2, 1, { ...sub, done: 1 }), wish(6, null, 2, null, { ...sub, kind: "task" }),
+  ]);
+  const kids = sortTodos(roots, { prio: "high", price: "order" })[0].kids.map((t) => t.id);
+  assert.deepEqual(kids.slice(0, 3), [4, 2, 3]);
+  const places = buyPlaces(roots);
+  assert.deepEqual([4, 2, 3].map((id) => places.get(id)), [{ position: 1, last: 2 }, { position: 2, last: 2 }, { position: null, last: 3 }]);
+  assert.equal(places.has(5), false);
+  assert.equal(places.has(6), false); // a sub-item with nothing to buy
+  // Ticked ones are at the bottom in every sort, even the dearest or highest priority.
+  for (const prio of ["high", "low"]) for (const price of ["high", "low", "order"])
+    assert.equal(sortTodos(roots, { prio, price })[0].kids.at(-1).id, 5, `${prio} ${price}`);
+});
+
 test("Home's next buy follows the buy order strictly, to-dos included", () => {
   const next = (avail) => {
     const n = nextToBuy(buildTree([wish(1, 5, 1), wish(2, 80, 1, 2, task), wish(3, 50, 1, 1), wish(4, 10, 2, 1)]), money(avail));

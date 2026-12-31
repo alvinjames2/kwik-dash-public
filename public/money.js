@@ -33,29 +33,36 @@ const byBuyOrder = (a, b) => (buyOrder(a) === buyOrder(b) ? 0 : buyOrder(a) - bu
 
 // To-do sort on both criteria at once: grouped by priority (in its direction), and by
 // what's still to spend within each priority (in its own direction). Uncosted items sink to
-// the bottom of their priority group. Ties keep the incoming order. Sub-items sort the same way.
+// the bottom of their priority group. Ties keep the incoming order. Sub-items sort the same way,
+// with the ticked ones at the bottom.
 // price "order" puts the buy-first order ahead of the price; the rest follow, dearest first.
-export function sortTodos(list, sort = { prio: "high", price: "high" }) {
+// Sub-items have one order per parent (no priority headings there), so it goes ahead of priority too.
+export function sortTodos(list, sort = { prio: "high", price: "high" }, isSub = false) {
   const p = sort.prio === "low" ? -1 : 1;
   const c = sort.price === "low" ? 1 : -1;
   const first = sort.price === "order" ? byBuyOrder : () => 0;
+  const prio = (a, b) => p * (a.priority - b.priority);
+  const group = isSub ? (a, b) => first(a, b) || prio(a, b) : (a, b) => prio(a, b) || first(a, b);
   return [...list]
-    .sort((a, b) => p * (a.priority - b.priority) || first(a, b) || b.hasCost - a.hasCost || c * (a.left - b.left))
-    .map((t) => (t.kids ? { ...t, kids: sortTodos(t.kids, sort) } : t));
+    .sort((a, b) => a.done - b.done || group(a, b) || b.hasCost - a.hasCost || c * (a.left - b.left))
+    .map((t) => (t.kids ? { ...t, kids: sortTodos(t.kids, sort, true) } : t));
 }
 
-/** For every open main item that can be bought (wishes, and to-dos with a price): its position in the buy-first order of its priority (null = none
- *  yet) and how many positions it can choose from. Counted afresh, so bought items leave no gaps. */
+/** For every open item that can be bought (wishes, and to-dos with a price): its position in the buy-first
+ *  order of its group (null = none yet) and how many positions it can choose from. A group is the main items
+ *  of one priority, or the sub-items of one item. Counted afresh, so bought items leave no gaps. */
 export function buyPlaces(roots) {
   const places = new Map();
-  for (const priority of [1, 2, 3]) {
-    const items = roots.filter((t) => !t.done && t.priority === priority && (t.kind === "wish" || t.hasCost || t.buy_order));
+  const place = (group) => {
+    const items = group.filter((t) => !t.done && (t.kind === "wish" || t.hasCost || t.buy_order));
     const ordered = items.filter((t) => t.buy_order).sort((a, b) => a.buy_order - b.buy_order || a.id - b.id);
     for (const t of items) {
       const i = ordered.indexOf(t);
       places.set(t.id, i < 0 ? { position: null, last: ordered.length + 1 } : { position: i + 1, last: ordered.length });
     }
-  }
+    for (const t of group) if (t.kids.length) place(t.kids);
+  };
+  for (const priority of [1, 2, 3]) place(roots.filter((t) => t.priority === priority));
   return places;
 }
 

@@ -486,14 +486,13 @@ function payFromCalculator(d, r) {
 /* Transfer Log tab. */
 function logTab(d, r, putSetting) {
   const { fmt, api, monthLabel } = h;
-  const rem = r.accounts.find((a) => a.is_remainder)?.name || "Buffer";
   const turn = (delta, label, sign) => el("button", { type: "button", "data-turn": delta, "aria-label": label, onclick: () => h.turnMonth(delta) }, sign);
   const note = d.notes.find((n) => n.month === d.month)?.note;
   return [
     figures(
       [
-        `${rem} actual`,
-        editable(r.bufferActual == null ? "enter" : fmt(r.bufferActual), "Actual account balance (blank to clear)", dollars(r.bufferActual), putSetting("buffer_actual"), "money"),
+        "Total in savings accounts",
+        editable(r.bufferActual == null ? "enter" : fmt(r.bufferActual), "Total in all savings accounts except your main account (blank to clear)", dollars(r.bufferActual), putSetting("buffer_actual"), "money"),
       ],
       ["Logged", fmt(r.transferredTotal)],
       r.spent && ["Purchases", `-${fmt(r.spent)}`],

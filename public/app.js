@@ -165,7 +165,9 @@ async function setDone(t, li) {
     delete li.dataset.saving;
     return;
   }
-  if (!t.done && !t.parent_id) await foldAway(li);
+  // A sub-item with open ones below it closes up too, on its way to the bottom of its list.
+  const next = li.nextElementSibling;
+  if (!t.done && (!t.parent_id || (next && !next.classList.contains("is-done")))) await foldAway(li);
   await loadTodos();
 }
 
@@ -267,7 +269,7 @@ function costCell(t) {
 }
 
 // The number in front of an item while sorting by buy order: pick its place, 1 = buy first.
-function placePicker(t) {
+function placePicker(t, parent) {
   const place = todoSort.price === "order" && buyAt.get(t.id);
   if (!place) return null;
   const pick = el(
@@ -275,7 +277,7 @@ function placePicker(t) {
     {
       class: "place" + (place.position ? "" : " unset"),
       "data-place": t.id,
-      "aria-label": `Buy order in ${PRIORITY[t.priority]} priority: ${t.title}`,
+      "aria-label": `Buy order in ${parent ? parent.title : `${PRIORITY[t.priority]} priority`}: ${t.title}`,
       title: "Buy order",
       onchange: async () => {
         pick.disabled = true;
@@ -331,7 +333,7 @@ function todoNode(t, parent = null) {
         "aria-label": `${t.done ? "Mark not done" : t.kind === "wish" ? "Mark bought" : "Mark done"}: ${t.title}`,
         onclick: () => setDone(t, li),
       }),
-      parent ? null : placePicker(t),
+      placePicker(t, parent),
       el(
         "div",
         { class: "main", onclick: () => toggleEditor(t.id, "edit") },
